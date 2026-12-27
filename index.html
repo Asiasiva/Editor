@@ -1890,6 +1890,81 @@ No element selected</pre
                                         </button>
                                     </div>
                                 </div>
+
+                                <!-- ===== AGENT HARNESS SECTION INSIDE AI PANEL ===== -->
+                                <div class="mt-2 pt-3 border-t border-gray-700/80 space-y-2">
+                                    <button
+                                        type="button"
+                                        onclick="document.getElementById('inline-harness-body').classList.toggle('hidden')"
+                                        class="w-full py-1.5 px-2.5 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 rounded-lg text-xs font-bold text-emerald-300 flex items-center justify-between transition"
+                                    >
+                                        <span class="flex items-center gap-1.5">
+                                            <i class="fa-solid fa-robot"></i>
+                                            Agent Harness (Multi-File)
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down text-[10px]"></i>
+                                    </button>
+
+                                    <div id="inline-harness-body" class="bg-gray-800/80 p-2.5 rounded-lg border border-emerald-500/30 space-y-2">
+                                        <!-- Guardrail Toggles -->
+                                        <div class="grid grid-cols-2 gap-1.5 text-[10px] text-gray-300">
+                                            <label class="flex items-center gap-1 cursor-pointer">
+                                                <input type="checkbox" id="hrn-block-env" checked class="accent-emerald-500" />
+                                                Block <code>.env</code>
+                                            </label>
+                                            <label class="flex items-center gap-1 cursor-pointer">
+                                                <input type="checkbox" id="hrn-redact-keys" checked class="accent-emerald-500" />
+                                                Redact Keys
+                                            </label>
+                                            <label class="flex items-center gap-1 cursor-pointer">
+                                                <input type="checkbox" id="hrn-backup" checked class="accent-emerald-500" />
+                                                Auto <code>.bak</code>
+                                            </label>
+                                            <label class="flex items-center gap-1 cursor-pointer">
+                                                <input type="checkbox" id="hrn-confirm" checked class="accent-emerald-500" />
+                                                Confirm Write
+                                            </label>
+                                        </div>
+
+                                        <!-- Goal Input -->
+                                        <textarea
+                                            id="harness-goal-input"
+                                            rows="2"
+                                            class="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-[11px] text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500 resize-none"
+                                            placeholder="எ.கா: style.css-இல் button-ஐ green ஆக்கு, index.html-இல் title-ஐ மாற்று..."
+                                        ></textarea>
+
+                                        <!-- Action Buttons -->
+                                        <div class="flex gap-1.5">
+                                            <button
+                                                type="button"
+                                                id="harness-run-btn"
+                                                onclick="runDevEdtrLiveHarness()"
+                                                class="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold rounded-lg transition flex items-center justify-center gap-1.5"
+                                            >
+                                                <i class="fa-solid fa-play text-[10px]"></i>
+                                                <span>Run Harness</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onclick="document.getElementById('harness-log').innerHTML=''"
+                                                class="px-2.5 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 text-[11px] font-semibold rounded-lg"
+                                                title="Clear Logs"
+                                            >
+                                                Clear
+                                            </button>
+                                        </div>
+
+                                        <!-- Live Execution Log -->
+                                        <div
+                                            id="harness-log"
+                                            class="bg-gray-950/70 border border-gray-800 rounded-lg p-2 max-h-40 overflow-y-auto space-y-1.5 text-[10px] font-mono text-gray-300"
+                                        >
+                                            <div class="text-gray-500">தயார்! (Direct Gemini API — No Demo)</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- ===== END AGENT HARNESS SECTION ===== -->
                             </div>
 
                             <!-- 3. Live Output Panel (Split into Output and Console) -->
@@ -7797,6 +7872,187 @@ body.dark-mode #single-html-merge-dialog{background:#111827;color:#e5e7eb}body.d
 })();
 </script>
 <!-- /DEV_EDTR_SINGLE_HTML_MERGE_V1 -->
+
+
+<!-- ===== LIVE GEMINI AGENT HARNESS SCRIPT ===== -->
+<script>
+(function () {
+    if (window.__DEV_EDTR_INLINE_HARNESS__) return;
+    window.__DEV_EDTR_INLINE_HARNESS__ = true;
+
+    function logHarness(badge, text, colorClass) {
+        const logBox = document.getElementById("harness-log");
+        if (!logBox) return;
+        const row = document.createElement("div");
+        row.className = "p-1.5 rounded bg-gray-900 border border-gray-800 whitespace-pre-wrap break-words";
+        row.innerHTML = `<span class="font-bold ${colorClass}">[${badge}]</span> `;
+        const span = document.createElement("span");
+        span.textContent = text;
+        row.appendChild(span);
+        logBox.appendChild(row);
+        logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function executeHarnessTool(toolName, args) {
+        const blockEnv = document.getElementById("hrn-block-env")?.checked ?? true;
+        const redactKeys = document.getElementById("hrn-redact-keys")?.checked ?? true;
+        const autoBackup = document.getElementById("hrn-backup")?.checked ?? true;
+        const askConfirm = document.getElementById("hrn-confirm")?.checked ?? true;
+
+        if (typeof syncCoreProjectFiles === "function") syncCoreProjectFiles();
+
+        const filename = args?.filename ? sanitizeProjectPath(args.filename) : "";
+
+        // Guardrail 1: Block .env files
+        if (blockEnv && filename && (filename === ".env" || filename.startsWith(".env.") || filename.endsWith("/.env"))) {
+            logHarness("BLOCKED", `Access to "${filename}" denied.`, "text-red-400");
+            return { error: `GUARDRAIL BLOCKED: Access to "${filename}" is denied.` };
+        }
+
+        if (toolName === "list_files") {
+            const list = Object.keys(projectFiles || {}).sort();
+            logHarness("OBSERVE", `Files: ${list.join(", ")}`, "text-blue-400");
+            return { files: list, activeTab, currentMode };
+        }
+
+        if (toolName === "read_file") {
+            if (!filename || !projectFiles[filename]) {
+                return { error: `File "${filename}" not found.` };
+            }
+            let content = projectFileContent(filename);
+            if (redactKeys) {
+                const redacted = content
+                    .replace(/AIza[0-9A-Za-z\-_]{35}/g, "[REDACTED_API_KEY]")
+                    .replace(/sk-[0-9A-Za-z]{20,}/g, "[REDACTED_SECRET]");
+                if (redacted !== content) {
+                    logHarness("REDACT", `Hidden secrets in "${filename}".`, "text-amber-400");
+                    content = redacted;
+                }
+            }
+            logHarness("READ", `${filename} (${content.length} chars)`, "text-cyan-400");
+            return { filename, content };
+        }
+
+        if (toolName === "write_file") {
+            if (!filename || typeof args?.content !== "string") {
+                return { error: "Invalid write_file arguments." };
+            }
+            if (askConfirm && !confirm(`AI Agent "${filename}" கோப்பை மாற்ற அனுமதிக்கவா?`)) {
+                logHarness("DENIED", `Rejected write to "${filename}".`, "text-amber-400");
+                return { status: "User denied file modification." };
+            }
+
+            if (autoBackup && projectFiles[filename]) {
+                const bakName = `${filename}.bak`;
+                projectFiles[bakName] = { content: projectFileContent(filename), encoding: "utf8" };
+                logHarness("BACKUP", `Saved → ${bakName}`, "text-purple-400");
+            }
+
+            projectFiles[filename] = { content: args.content, encoding: "utf8" };
+            if (filename === "index.html") codeStore.html = args.content;
+            else if (filename === "style.css") codeStore.css = args.content;
+            else if (filename === "script.js") codeStore.js = args.content;
+
+            if (
+                activeProjectFile === filename ||
+                (filename === "index.html" && activeTab === "html") ||
+                (filename === "style.css" && activeTab === "css") ||
+                (filename === "script.js" && activeTab === "js")
+            ) {
+                htmlCode.value = args.content;
+            }
+
+            if (typeof saveProjectFiles === "function") saveProjectFiles();
+            if (typeof updateOutput === "function") updateOutput();
+
+            logHarness("WRITE", `Updated "${filename}"`, "text-emerald-400");
+            return { status: `Successfully updated "${filename}".` };
+        }
+
+        return { error: `Unknown tool: ${toolName}` };
+    }
+
+    window.runDevEdtrLiveHarness = async function () {
+        const goal = document.getElementById("harness-goal-input")?.value.trim();
+        if (!goal) {
+            showToast("AI செய்ய வேண்டிய பணியை உள்ளிடவும்!", true);
+            return;
+        }
+        const apiKey = typeof getSavedApiKey === "function" ? getSavedApiKey() : "";
+        if (!apiKey) {
+            showToast("மேலே உள்ள Gemini API Key பெட்டியில் Key-ஐச் சேமிக்கவும்!", true);
+            return;
+        }
+
+        const btn = document.getElementById("harness-run-btn");
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-circle-notch animate-spin"></i><span>Running...</span>`;
+        logHarness("GOAL", goal, "text-white");
+
+        const history = [
+`You are a Live Coding Agent running inside Dev Edtr Pro.
+Respond ONLY with a SINGLE raw JSON object (no markdown fences).
+
+Available tools:
+1. {"tool": "list_files", "args": {}}
+2. {"tool": "read_file", "args": {"filename": "index.html"}}
+3. {"tool": "write_file", "args": {"filename": "index.html", "content": "full updated file content"}}
+4. {"done": true, "message": "Short summary in Tamil/Tanglish"}
+
+Rules:
+- Read files before editing them.
+- Preserve existing working code.
+- Never access .env files if blocked.
+
+User goal: ${goal}`
+        ];
+
+        try {
+            const maxSteps = 6;
+            let finished = false;
+            for (let step = 1; step <= maxSteps; step++) {
+                logHarness(`THINK ${step}/${maxSteps}`, "Asking Gemini...", "text-gray-400");
+                const data = await callGemini(history.join("\n\n"), apiKey);
+                const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                const clean = typeof sanitizeAiResponse === "function"
+                    ? sanitizeAiResponse(raw)
+                    : raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+
+                let parsed;
+                try {
+                    parsed = JSON.parse(clean);
+                } catch (e) {
+                    logHarness("PARSE ERR", raw.slice(0, 180), "text-red-400");
+                    break;
+                }
+
+                if (parsed.done) {
+                    logHarness("DONE", parsed.message || "Completed.", "text-emerald-300");
+                    showToast("Agent Harness பணி முடிந்தது!");
+                    finished = true;
+                    break;
+                }
+
+                if (!parsed.tool) {
+                    logHarness("STOP", "No tool call returned.", "text-amber-400");
+                    break;
+                }
+
+                const result = executeHarnessTool(parsed.tool, parsed.args || {});
+                history.push(`Assistant tool call: ${JSON.stringify(parsed)}\nTool result: ${JSON.stringify(result)}`);
+            }
+            if (!finished) logHarness("STOP", "Max steps reached.", "text-amber-400");
+        } catch (err) {
+            logHarness("ERROR", err.message, "text-red-400");
+            showToast(`Harness பிழை: ${err.message}`, true);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fa-solid fa-play text-[10px]"></i><span>Run Harness</span>`;
+        }
+    };
+})();
+</script>
+<!-- ===== END LIVE GEMINI AGENT HARNESS SCRIPT ===== -->
 
 </body>
 </html>
