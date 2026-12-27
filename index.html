@@ -8082,7 +8082,7 @@ User goal: ${goal}`
         ];
 
         try {
-            const maxSteps = 6;
+            const maxSteps = 100;
             let finished = false;
             for (let step = 1; step <= maxSteps; step++) {
                 logHarness(`THINK ${step}/${maxSteps}`, "Asking Gemini...", "text-gray-400");
