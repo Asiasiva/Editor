@@ -1924,6 +1924,10 @@ No element selected</pre
                                                 <input type="checkbox" id="hrn-confirm" checked class="accent-emerald-500" />
                                                 Confirm Write
                                             </label>
+                                            <label class="flex items-center gap-1 cursor-pointer col-span-2 text-emerald-300">
+                                                <input type="checkbox" id="hrn-autotest" checked class="accent-emerald-500" />
+                                                Auto Test + Self-Heal (JS/JSON/DOM)
+                                            </label>
                                         </div>
 
                                         <!-- Goal Input -->
@@ -7893,6 +7897,64 @@ body.dark-mode #single-html-merge-dialog{background:#111827;color:#e5e7eb}body.d
         logBox.scrollTop = logBox.scrollHeight;
     }
 
+    function runHarnessAutoTests(filename, content) {
+        const errors = [];
+        const ext = (filename.split(".").pop() || "").toLowerCase();
+
+        // 1. JSON validation
+        if (ext === "json") {
+            try {
+                JSON.parse(content);
+            } catch (e) {
+                errors.push(`JSON SyntaxError in ${filename}: ${e.message}`);
+            }
+        }
+
+        // 2. JavaScript syntax check
+        if (ext === "js" || ext === "mjs") {
+            try {
+                new Function(content);
+            } catch (e) {
+                errors.push(`JS SyntaxError in ${filename}: ${e.message}`);
+            }
+        }
+
+        // 3. HTML inline script syntax & basic DOM check
+        if (ext === "html" || ext === "htm") {
+            try {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(content, "text/html");
+                const scripts = doc.querySelectorAll("script:not([src])");
+                scripts.forEach((sc, i) => {
+                    const code = (sc.textContent || "").trim();
+                    if (!code) return;
+                    try {
+                        new Function(code);
+                    } catch (e) {
+                        errors.push(`Inline <script> #${i + 1} SyntaxError in ${filename}: ${e.message}`);
+                    }
+                });
+            } catch (e) {
+                errors.push(`HTML Parse Error in ${filename}: ${e.message}`);
+            }
+        }
+
+        // 4. Console runtime errors check from preview iframe
+        const consoleBox = document.getElementById("console-output");
+        if (consoleBox) {
+            const errLines = consoleBox.querySelectorAll(".console-error span");
+            if (errLines.length > 0) {
+                const lastErr = errLines[errLines.length - 1].textContent || "";
+                if (lastErr) errors.push(`Runtime Console Error: ${lastErr}`);
+            }
+        }
+
+        if (errors.length === 0) {
+            return { passed: true, errors: [], summary: `${filename} — Syntax & Console OK` };
+        }
+        return { passed: false, errors, summary: errors.join(" | ") };
+    }
+
     function executeHarnessTool(toolName, args) {
         const blockEnv = document.getElementById("hrn-block-env")?.checked ?? true;
         const redactKeys = document.getElementById("hrn-redact-keys")?.checked ?? true;
@@ -7966,6 +8028,17 @@ body.dark-mode #single-html-merge-dialog{background:#111827;color:#e5e7eb}body.d
             if (typeof updateOutput === "function") updateOutput();
 
             logHarness("WRITE", `Updated "${filename}"`, "text-emerald-400");
+
+            const autoTest = document.getElementById("hrn-autotest")?.checked ?? true;
+            if (autoTest) {
+                const testReport = runHarnessAutoTests(filename, args.content);
+                if (testReport.passed) {
+                    logHarness("TEST PASS", testReport.summary, "text-emerald-300");
+                } else {
+                    logHarness("TEST FAIL", testReport.summary, "text-red-400");
+                }
+                return { status: `Successfully updated "${filename}".`, testPassed: testReport.passed, testErrors: testReport.errors };
+            }
             return { status: `Successfully updated "${filename}".` };
         }
 
@@ -8003,6 +8076,7 @@ Rules:
 - Read files before editing them.
 - Preserve existing working code.
 - Never access .env files if blocked.
+- If a write_file tool result returns "testPassed": false, fix the reported "testErrors" immediately using another write_file call before finishing.
 
 User goal: ${goal}`
         ];
