@@ -8143,7 +8143,7 @@ body.dark-mode #single-html-merge-dialog{background:#111827;color:#e5e7eb}body.d
         }
 
         const maxStepsInput = parseInt(document.getElementById("hrn-max-steps")?.value, 10);
-        const maxSteps = Number.isFinite(maxStepsInput) ? Math.max(2, Math.min(20, maxStepsInput)) : 8;
+        const maxSteps = Number.isFinite(maxStepsInput) ? Math.max(2, Math.min(100, maxStepsInput)) : 30;
 
         const runBtn = document.getElementById("harness-run-btn");
         const stopBtn = document.getElementById("harness-stop-btn");
